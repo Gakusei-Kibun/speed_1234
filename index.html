@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0f4d32">
+<title>スピード</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{
+    --felt:#0f5c3a; --felt2:#0a4229; --gold:#f3c969; --ink:#1b1b1b;
+    --cw:min(20vw,96px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:radial-gradient(circle at 50% 40%,var(--felt),var(--felt2));color:#fff;
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+    overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+  button{font:inherit;border:0;border-radius:12px;padding:14px 18px;font-weight:700;font-size:17px;cursor:pointer}
+  .primary{background:var(--gold);color:#3a2a00}
+  .ghost{background:rgba(255,255,255,.14);color:#fff}
+  input{font:inherit;font-size:22px;letter-spacing:.3em;text-transform:uppercase;text-align:center;
+    padding:12px;border-radius:12px;border:2px solid rgba(255,255,255,.3);background:rgba(0,0,0,.25);color:#fff;width:100%}
+  [hidden]{display:none!important}
+
+  /* ロビー */
+  #lobby{max-width:420px;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) 22px 28px;display:flex;flex-direction:column;gap:14px;min-height:100%}
+  h1{margin:6px 0 2px;font-size:44px;text-align:center;letter-spacing:.1em;color:var(--gold);text-shadow:0 3px 0 #0006}
+  .sub{text-align:center;opacity:.8;margin:0 0 10px}
+  .box{background:rgba(0,0,0,.22);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+  .box h2{margin:0;font-size:15px;opacity:.85;font-weight:600}
+  .code{font-size:42px;font-weight:800;letter-spacing:.25em;text-align:center;color:var(--gold)}
+  .status{text-align:center;font-size:14px;opacity:.85;min-height:1.4em}
+  details{font-size:14px;opacity:.9;line-height:1.7}
+  summary{cursor:pointer;font-weight:600}
+
+  /* ゲーム */
+  #game{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;
+    padding:max(10px,env(safe-area-inset-top)) 8px max(14px,env(safe-area-inset-bottom));touch-action:none}
+  .side{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .row{display:flex;gap:2vw;justify-content:center}
+  .info{display:flex;gap:14px;font-size:14px;opacity:.9;align-items:center}
+  .badge{background:rgba(0,0,0,.3);padding:3px 10px;border-radius:99px}
+  .center{display:flex;justify-content:center;gap:8vw;align-items:center}
+  .pile{position:relative;width:calc(var(--cw)*1.15);aspect-ratio:5/7;border-radius:10px;border:2px dashed rgba(255,255,255,.3)}
+  .pile .card{position:absolute;inset:0;width:100%;height:100%}
+  .pile .cnt{position:absolute;bottom:-22px;left:0;right:0;text-align:center;font-size:12px;opacity:.7}
+  .pile.hot{outline:3px solid var(--gold);outline-offset:3px}
+
+  .card{width:var(--cw);aspect-ratio:5/7;background:#fffdf7;color:var(--ink);border-radius:9px;position:relative;
+    box-shadow:0 3px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;touch-action:none}
+  .card.red{color:#d0202a}
+  .card .r{position:absolute;top:5%;left:9%;font-weight:800;font-size:calc(var(--cw)*.26);line-height:1}
+  .card .s{font-size:calc(var(--cw)*.5)}
+  .card .r2{position:absolute;bottom:5%;right:9%;font-weight:800;font-size:calc(var(--cw)*.26);line-height:1;transform:rotate(180deg)}
+  .slot{width:var(--cw);aspect-ratio:5/7;border-radius:9px;border:2px dashed rgba(255,255,255,.18)}
+  .opp .card,.opp .slot{--cw:min(15vw,70px)}
+  .mine .card{cursor:grab}
+  .card.drag{z-index:50;box-shadow:0 12px 24px rgba(0,0,0,.5);transition:none}
+  .card.back{background:repeating-linear-gradient(45deg,#24408e 0 6px,#2f53b3 6px 12px);border:3px solid #fff}
+  .shake{animation:shake .25s}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+  .pop{animation:pop .18s ease-out}
+  @keyframes pop{from{transform:scale(1.18)}to{transform:scale(1)}}
+
+  #overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+    background:rgba(0,0,0,.35);pointer-events:none;z-index:80}
+  #overlay.block{pointer-events:auto;background:rgba(0,0,0,.6)}
+  #overlay .big{font-size:46px;font-weight:900;color:var(--gold);text-shadow:0 4px 0 #0008;text-align:center}
+  #overlay .small{font-size:16px;opacity:.9;text-align:center}
+</style>
+</head>
+<body>
+
+<!-- ===== ロビー ===== -->
+<div id="lobby">
+  <h1>スピード</h1>
+  <p class="sub">スマホ2台でリアルタイム対戦</p>
+
+  <div class="box" id="hostBox">
+    <h2>部屋を作る</h2>
+    <button class="primary" id="btnHost">部屋を作る</button>
+    <div id="hostInfo" hidden>
+      <div class="code" id="roomCode">----</div>
+      <button class="ghost" id="btnShare" style="width:100%">招待リンクを送る</button>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>部屋に入る</h2>
+    <input id="joinCode" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters">
+    <button class="primary" id="btnJoin">参加する</button>
+  </div>
+
+  <div class="status" id="status"></div>
+
+  <button class="ghost" id="btnBot">ひとりで練習（CPU対戦）</button>
+
+  <details>
+    <summary>ルール・操作</summary>
+    ・自分は赤（♥♦）、相手は黒（♠♣）の26枚。<br>
+    ・場札4枚のうち、台札と<b>数字が1つ違い</b>のカードを出せます（K と A もつながる）。<br>
+    ・<b>タップ</b>で出せる台札へ自動で出す／<b>ドラッグ</b>で出す台札を選べます。<br>
+    ・お互い出せなくなったら「せーの」で山札から台札に1枚ずつ自動で出ます。<br>
+    ・山札と場札を先に全部なくした方が勝ち。
+  </details>
+</div>
+
+<!-- ===== ゲーム ===== -->
+<div id="game" hidden>
+  <div class="side opp">
+    <div class="info"><span class="badge" id="oppName">相手</span><span>山札 <b id="oppDeck">0</b></span></div>
+    <div class="row" id="oppField"></div>
+  </div>
+
+  <div class="center">
+    <div class="pile" id="pile0" data-pile="0"></div>
+    <div class="pile" id="pile1" data-pile="1"></div>
+  </div>
+
+  <div class="side mine">
+    <div class="row" id="myField"></div>
+    <div class="info"><span class="badge">あなた</span><span>山札 <b id="myDeck">0</b></span></div>
+  </div>
+</div>
+
+<div id="overlay" hidden>
+  <div class="big" id="ovBig"></div>
+  <div class="small" id="ovSmall"></div>
+  <button class="primary" id="btnRematch" hidden>もう一回</button>
+  <button class="ghost" id="btnLobby" hidden>ロビーへ戻る</button>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const PREFIX = 'trumpspeed-jp-';
+const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+let peer = null, conn = null;
+let isHost = false, me = 0, bot = false;
+let state = null, timers = [], botTimer = null;
+let drag = null, pendingRender = false, lastPileLen = [0, 0];
+
+/* ---------- ユーティリティ ---------- */
+function setStatus(t){ $('status').textContent = t; }
+function rankLabel(r){ return ({1:'A',11:'J',12:'Q',13:'K'})[r] || String(r); }
+function isRed(c){ return c.s === '♥' || c.s === '♦'; }
+function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+function makeDeck(suits){ const d=[]; for(const s of suits) for(let r=1;r<=13;r++) d.push({r,s}); return shuffle(d); }
+function schedule(fn, ms){ timers.push(setTimeout(fn, ms)); }
+function clearTimers(){ timers.forEach(clearTimeout); timers = []; }
+
+/* ---------- ゲームロジック（ホスト側が正） ---------- */
+function topOf(i){ const p = state.piles[i]; return p.length ? p[p.length-1] : null; }
+function adj(a,b){ const d = Math.abs(a.r - b.r); return d === 1 || d === 12; }
+function validPiles(c){ if(!c) return []; return [0,1].filter(i => { const t = topOf(i); return t && adj(c,t); }); }
+function canMove(pi){ return state.players[pi].field.some(c => validPiles(c).length); }
+function cardsLeft(pi){ const p = state.players[pi]; return p.deck.length + p.field.filter(Boolean).length; }
+function refill(pi){ const p = state.players[pi]; for(let k=0;k<4;k++) if(!p.field[k] && p.deck.length) p.field[k] = p.deck.pop(); }
+
+function newGame(){
+  clearTimers();
+  const players = [['♥','♦'],['♠','♣']].map(su => {
+    const deck = makeDeck(su);
+    const field = deck.splice(-4);
+    return { deck, field };
+  });
+  state = { players, piles:[[],[]], phase:'ready', winner:null, seq:0 };
+  broadcast();
+  schedule(flipCenter, 1700);
+}
+
+function flipCenter(){
+  if(!state || state.phase === 'over') return;
+  for(let pi=0; pi<2; pi++){
+    const p = state.players[pi];
+    let c = null;
+    if(p.deck.length) c = p.deck.pop();
+    else { const k = p.field.findIndex(Boolean); if(k >= 0){ c = p.field[k]; p.field[k] = null; } }
+    if(c) state.piles[pi].push(c);
+    refill(pi);
+  }
+  if(checkWin()) return;
+  state.phase = 'play';
+  afterChange();
+}
+
+function applyPlay(pi, i, pile){
+  if(!state || state.phase !== 'play') return false;
+  const p = state.players[pi];
+  const c = p.field[i];
+  const targets = validPiles(c);
+  if(!targets.length) return false;
+  if(pile == null) pile = targets[0];
+  else if(!targets.includes(pile)) return false;
+  state.piles[pile].push(c);
+  p.field[i] = null;
+  refill(pi);
+  if(!checkWin()) afterChange();
+  return true;
+}
+
+function afterChange(){
+  if(!canMove(0) && !canMove(1)){
+    state.phase = 'stuck';
+    broadcast();
+    schedule(flipCenter, 1400);
+  } else broadcast();
+}
+
+function checkWin(){
+  const a = cardsLeft(0) === 0, b = cardsLeft(1) === 0;
+  if(a || b){
+    state.phase = 'over';
+    state.winner = (a && b) ? -1 : (a ? 0 : 1);
+    clearTimers();
+    broadcast();
+    return true;
+  }
+  return false;
+}
+
+function broadcast(){
+  state.seq++;
+  render();
+  if(conn && conn.open) conn.send({ t:'state', s:state });
+}
+
+/* ---------- CPU ---------- */
+function botLoop(){
+  clearTimeout(botTimer);
+  if(!bot) return;
+  botTimer = setTimeout(() => {
+    if(state && state.phase === 'play'){
+      const f = state.players[1].field;
+      const opts = [];
+      f.forEach((c,i) => validPiles(c).forEach(pl => opts.push([i,pl])));
+      if(opts.length){ const [i,pl] = opts[Math.floor(Math.random()*opts.length)]; applyPlay(1, i, pl); }
+    }
+    botLoop();
+  }, 650 + Math.random()*900);
+}
+
+/* ---------- 入力 ---------- */
+function tryPlay(i, pile, el){
+  if(!state || state.phase !== 'play') return;
+  const c = state.players[me].field[i];
+  const targets = validPiles(c);
+  if(!targets.length || (pile != null && !targets.includes(pile))){
+    if(el){ el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
+    if(navigator.vibrate) navigator.vibrate(30);
+    return;
+  }
+  if(pile == null) pile = targets[0];
+  if(isHost || bot) applyPlay(me, i, pile);
+  else if(conn && conn.open) conn.send({ t:'play', i, pile });
+}
+
+function pileAt(x, y){
+  for(const k of [0,1]){
+    const r = $('pile'+k).getBoundingClientRect();
+    const m = 24;
+    if(x > r.left-m && x < r.right+m && y > r.top-m && y < r.bottom+m) return k;
+  }
+  return null;
+}
+
+$('myField').addEventListener('pointerdown', e => {
+  const el = e.target.closest('.card');
+  if(!el) return;
+  e.preventDefault();
+  drag = { el, i:+el.dataset.i, x:e.clientX, y:e.clientY, moved:false, id:e.pointerId };
+  el.setPointerCapture(e.pointerId);
+  el.classList.add('drag');
+});
+$('myField').addEventListener('pointermove', e => {
+  if(!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if(Math.abs(dx) + Math.abs(dy) > 10) drag.moved = true;
+  drag.el.style.transform = `translate(${dx}px,${dy}px)`;
+  const h = drag.moved ? pileAt(e.clientX, e.clientY) : null;
+  [0,1].forEach(k => $('pile'+k).classList.toggle('hot', h === k));
+});
+function endDrag(e, cancel){
+  if(!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null;
+  d.el.style.transform = ''; d.el.classList.remove('drag');
+  [0,1].forEach(k => $('pile'+k).classList.remove('hot'));
+  if(!cancel){
+    if(!d.moved) tryPlay(d.i, null, d.el);
+    else {
+      let p = pileAt(e.clientX, e.clientY);
+      if(p == null && e.clientY - d.y < -40){ // 上方向へのフリック
+        p = e.clientX < window.innerWidth/2 ? 0 : 1;
+      }
+      if(p != null) tryPlay(d.i, p, d.el);
+    }
+  }
+  if(pendingRender){ pendingRender = false; render(); }
+}
+$('myField').addEventListener('pointerup', e => endDrag(e, false));
+$('myField').addEventListener('pointercancel', e => endDrag(e, true));
+
+/* ---------- 描画 ---------- */
+function cardHTML(c, i){
+  const di = i == null ? '' : ` data-i="${i}"`;
+  return `<div class="card${isRed(c)?' red':''}"${di}><span class="r">${rankLabel(c.r)}</span><span class="s">${c.s}</span><span class="r2">${rankLabel(c.r)}</span></div>`;
+}
+function renderRow(el, field, mine){
+  el.innerHTML = field.map((c,i) => c ? cardHTML(c, mine ? i : null) : '<div class="slot"></div>').join('');
+}
+
+function render(){
+  if(!state) return;
+  const P = state.players, opp = 1 - me;
+  renderRow($('oppField'), P[opp].field, false);
+  if(drag) pendingRender = true; else renderRow($('myField'), P[me].field, true);
+  $('oppDeck').textContent = P[opp].deck.length;
+  $('myDeck').textContent = P[me].deck.length;
+  $('oppName').textContent = bot ? 'CPU' : '相手';
+
+  for(const k of [0,1]){
+    const pile = state.piles[k], el = $('pile'+k);
+    const t = pile[pile.length-1];
+    el.innerHTML = (t ? cardHTML(t) : '') + `<div class="cnt">${pile.length ? pile.length+'枚' : ''}</div>`;
+    if(pile.length !== lastPileLen[k] && t){ const c = el.querySelector('.card'); c && c.classList.add('pop'); }
+    lastPileLen[k] = pile.length;
+  }
+
+  const ov = $('overlay');
+  $('btnRematch').hidden = $('btnLobby').hidden = true;
+  ov.classList.remove('block');
+  if(state.phase === 'ready'){
+    ov.hidden = false; $('ovBig').textContent = 'せーの…'; $('ovSmall').textContent = 'あなたは' + (me === 0 ? '赤 ♥♦' : '黒 ♠♣');
+  } else if(state.phase === 'stuck'){
+    ov.hidden = false; $('ovBig').textContent = 'せーの…'; $('ovSmall').textContent = 'お互い出せるカードがありません';
+  } else if(state.phase === 'over'){
+    ov.hidden = false; ov.classList.add('block');
+    const w = state.winner;
+    $('ovBig').textContent = w === -1 ? '引き分け' : (w === me ? 'あなたの勝ち！' : '負け…');
+    $('ovSmall').textContent = `残り枚数　あなた ${cardsLeft(me)} ／ ${bot?'CPU':'相手'} ${cardsLeft(opp)}`;
+    $('btnRematch').hidden = false; $('btnLobby').hidden = false;
+  } else ov.hidden = true;
+}
+
+function showGame(){ $('lobby').hidden = true; $('game').hidden = false; }
+function showLobby(){
+  clearTimers(); clearTimeout(botTimer); bot = false; state = null;
+  $('overlay').hidden = true; $('game').hidden = true; $('lobby').hidden = false;
+}
+function disconnected(msg){
+  clearTimers();
+  $('overlay').hidden = false; $('overlay').classList.add('block');
+  $('ovBig').textContent = '切断されました'; $('ovSmall').textContent = msg || '';
+  $('btnRematch').hidden = true; $('btnLobby').hidden = false;
+}
+
+/* ---------- 通信（PeerJS / WebRTC） ---------- */
+function randCode(){ let s=''; for(let i=0;i<4;i++) s += CHARS[Math.floor(Math.random()*CHARS.length)]; return s; }
+function inviteURL(code){ return location.origin + location.pathname + '?room=' + code; }
+function resetPeer(){ try{ conn && conn.close(); }catch(_){} try{ peer && peer.destroy(); }catch(_){} conn = null; peer = null; }
+
+function hostRoom(){
+  resetPeer();
+  if(typeof Peer === 'undefined'){ setStatus('通信ライブラリを読み込めませんでした'); return; }
+  isHost = true; me = 0; bot = false;
+  const code = randCode();
+  setStatus('部屋を準備中…');
+  peer = new Peer(PREFIX + code);
+  peer.on('open', () => {
+    $('hostInfo').hidden = false; $('roomCode').textContent = code;
+    setStatus('相手の参加を待っています…');
+  });
+  peer.on('error', err => {
+    if(err.type === 'unavailable-id') return hostRoom();
+    setStatus('エラー: ' + err.type);
+  });
+  peer.on('disconnected', () => { try{ peer.reconnect(); }catch(_){} });
+  peer.on('connection', c => {
+    if(conn && conn.open){ c.on('open', () => c.close()); return; }
+    conn = c;
+    conn.on('open', () => { showGame(); newGame(); });
+    conn.on('data', m => {
+      if(m.t === 'play') applyPlay(1, m.i, m.pile);
+      else if(m.t === 'rematch' && state && state.phase === 'over') newGame();
+    });
+    conn.on('close', () => disconnected('相手が退出しました'));
+  });
+}
+
+function joinRoom(code){
+  code = (code || '').trim().toUpperCase();
+  if(code.length !== 4){ setStatus('4文字のコードを入力してください'); return; }
+  resetPeer();
+  if(typeof Peer === 'undefined'){ setStatus('通信ライブラリを読み込めませんでした'); return; }
+  isHost = false; me = 1; bot = false;
+  setStatus('接続中…');
+  peer = new Peer();
+  peer.on('open', () => {
+    conn = peer.connect(PREFIX + code, { reliable:true });
+    const to = setTimeout(() => { if(!conn.open) setStatus('つながりません。コードと通信環境を確認してください'); }, 10000);
+    conn.on('open', () => { clearTimeout(to); setStatus(''); showGame(); });
+    conn.on('data', m => { if(m.t === 'state'){ state = m.s; render(); } });
+    conn.on('close', () => disconnected('ホストとの接続が切れました'));
+  });
+  peer.on('error', err => setStatus(err.type === 'peer-unavailable' ? 'その部屋は見つかりません' : 'エラー: ' + err.type));
+}
+
+function startBot(){
+  resetPeer();
+  isHost = true; me = 0; bot = true;
+  showGame(); newGame(); botLoop();
+}
+
+/* ---------- ボタン ---------- */
+$('btnHost').onclick = hostRoom;
+$('btnJoin').onclick = () => joinRoom($('joinCode').value);
+$('joinCode').addEventListener('keydown', e => { if(e.key === 'Enter') joinRoom($('joinCode').value); });
+$('btnBot').onclick = startBot;
+$('btnShare').onclick = async () => {
+  const url = inviteURL($('roomCode').textContent);
+  if(navigator.share){ try{ await navigator.share({ title:'スピードで対戦しよう', url }); return; }catch(_){ } }
+  try{ await navigator.clipboard.writeText(url); setStatus('リンクをコピーしました'); }
+  catch(_){ prompt('このリンクを相手に送ってください', url); }
+};
+$('btnRematch').onclick = () => {
+  if(isHost || bot){ newGame(); if(bot) botLoop(); }
+  else if(conn && conn.open){ conn.send({ t:'rematch' }); $('ovSmall').textContent = 'ホストに再戦を依頼しました…'; }
+};
+$('btnLobby').onclick = () => { resetPeer(); showLobby(); setStatus(''); $('hostInfo').hidden = true; };
+
+/* 招待リンクから開いたら自動参加 */
+const q = new URLSearchParams(location.search).get('room');
+if(q){ $('joinCode').value = q.toUpperCase(); joinRoom(q); }
+})();
+</script>
+</body>
+</html>
